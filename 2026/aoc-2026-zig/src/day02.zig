@@ -5,6 +5,17 @@ var alloc_buf: [alloc_buffer_size]u8 = undefined;
 
 const puzzle_input = @embedFile("day02");
 
+const colorRankMap: [256]u8 = init: {
+    var table: [256]u8 = undefined;
+    table['r'] = 0;
+    table['o'] = 1;
+    table['y'] = 2;
+    table['g'] = 3;
+    table['b'] = 4;
+    table['v'] = 5;
+    break :init table;
+};
+
 fn solve(instructions: []const u8, allocator: std.mem.Allocator) ![2]u64 {
     var part1_total: u64 = 0;
     var curr_colour: u8 = 'r';
@@ -35,25 +46,8 @@ fn solve(instructions: []const u8, allocator: std.mem.Allocator) ![2]u64 {
 }
 
 fn getDistance(from: u8, to: u8) u64 {
-    const a: u64 = switch (from) {
-        'r' => 0,
-        'o' => 1,
-        'y' => 2,
-        'g' => 3,
-        'b' => 4,
-        'v' => 5,
-        else => @panic("Unexpected value"),
-    };
-
-    const b: u64 = switch (to) {
-        'r' => 0,
-        'o' => 1,
-        'y' => 2,
-        'g' => 3,
-        'b' => 4,
-        'v' => 5,
-        else => @panic("Unexpected value"),
-    };
+    const a = colorRankMap[from];
+    const b = colorRankMap[to];
 
     return if (b > a) b - a else 6 + b - a;
 }
