@@ -16,16 +16,7 @@ const colorRankMap: [256]u8 = init: {
     break :init table;
 };
 
-var counts: [256]u64 = init: {
-    var table: [256]u64 = undefined;
-    table['r'] = 0;
-    table['o'] = 0;
-    table['y'] = 0;
-    table['g'] = 0;
-    table['b'] = 0;
-    table['v'] = 0;
-    break :init table;
-};
+var counts: [256]u64 = undefined;
 
 fn solve(instructions: []const u8) ![2]u64 {
     var part1_total: u64 = 0;
