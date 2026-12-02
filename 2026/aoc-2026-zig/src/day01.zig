@@ -3,6 +3,8 @@ const std = @import("std");
 const alloc_buffer_size = 1024 * 1024;
 var alloc_buf: [alloc_buffer_size]u8 = undefined;
 
+const puzzle_input = @embedFile("d01");
+
 fn solve(ids: []const u64, allocator: std.mem.Allocator) ![2]u64 {
     var counter: std.AutoArrayHashMapUnmanaged(u64, usize) = .empty;
     defer counter.deinit(allocator);
@@ -42,8 +44,7 @@ pub fn main(init: std.process.Init) !void {
     var gpa = std.heap.FixedBufferAllocator.init(&alloc_buf);
     const allocator = gpa.allocator();
 
-    const input = @embedFile("./puzzle_input/d01");
-    var ids = try parseInput(input, allocator);
+    var ids = try parseInput(puzzle_input, allocator);
     defer ids.deinit(allocator);
 
     const part1_solution, const part2_solution = try solve(ids.items, allocator);
