@@ -23,9 +23,9 @@ fn solve(ids: []const u64, allocator: std.mem.Allocator) ![2]u64 {
     counter.sortUnstable(C{ .values = counter.values() });
 
     const sorted_keys = counter.keys();
-    const part1_solution = prod(sorted_keys[sorted_keys.len-3..]);
+    const part1_solution = prod(sorted_keys[sorted_keys.len - 3 ..]);
     const part2_solution = prod(sorted_keys[0..3]);
-    return [_]u64{part1_solution, part2_solution};
+    return [_]u64{ part1_solution, part2_solution };
 }
 
 fn prod(vals: []u64) u64 {
