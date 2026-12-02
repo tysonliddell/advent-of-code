@@ -84,7 +84,7 @@ test "expect part 2 test inputs" {
     try std.testing.expectEqual(103, (try solve("roygbvroygbvroygbv"))[1]);
 }
 
-pub fn bunchSolve(_: std.mem.Allocator) void {
+pub fn benchSolve(_: std.mem.Allocator) void {
     const instructions = parseInput(puzzle_input) catch @panic("parse failed!");
 
     std.mem.doNotOptimizeAway(solve(instructions) catch @panic("Solve error!"));
@@ -98,6 +98,6 @@ test "bench" {
     var bench = zbench.Benchmark.init(std.testing.allocator, .{});
     defer bench.deinit();
 
-    try bench.add("solve part 1 and 2", bunchSolve, .{});
+    try bench.add("solve part 1 and 2", benchSolve, .{});
     try bench.run(std.testing.io, .stdout());
 }
