@@ -1,6 +1,6 @@
 const std = @import("std");
 
-const days = [_][]const u8{ "day01", "day02" };
+const days = [_][]const u8{ "day01", "day02", "day03" };
 
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
