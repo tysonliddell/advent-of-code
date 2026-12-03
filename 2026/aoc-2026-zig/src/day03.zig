@@ -26,7 +26,10 @@ fn solve(trees: *const TreeSet) ![2]u64 {
         // find un-rotated squares
         const max_square_size: usize = @intCast(trees.grid_size - max(row, col) - 1);
         for (1..max_square_size + 1) |square_size| {
-            if (trees.positions.contains([2]i32{ row, col + @as(i32, @intCast(square_size)) }) and trees.positions.contains([2]i32{ row + @as(i32, @intCast(square_size)), col }) and trees.positions.contains([2]i32{ row + @as(i32, @intCast(square_size)), col + @as(i32, @intCast(square_size)) })) {
+            if (trees.positions.contains([2]i32{ row, col + @as(i32, @intCast(square_size)) }) and
+                trees.positions.contains([2]i32{ row + @as(i32, @intCast(square_size)), col }) and
+                trees.positions.contains([2]i32{ row + @as(i32, @intCast(square_size)), col + @as(i32, @intCast(square_size)) }))
+            {
                 square_count += 1;
             }
         }
