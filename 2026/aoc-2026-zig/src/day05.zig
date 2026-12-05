@@ -4,7 +4,9 @@ const alloc_buffer_size = 1024 * 1024;
 var alloc_buf: [alloc_buffer_size]u8 = undefined;
 const puzzle_input = @embedFile("day05");
 const max_buttons = 10;
-const screen_max_digits = 10;
+const screen_max_digits = 4;
+const screen_max_value = std.math.pow(u64, 10, screen_max_digits) - 1;
+const cache_miss = std.math.maxInt(u64);
 
 fn solve(mv: *Microwave, gpa: std.mem.Allocator) ![2]u64 {
     var seen: std.array_hash_map.Auto(u64, void) = .empty;
@@ -101,9 +103,16 @@ const Op = union(OpType) {
 const Microwave = struct {
     screen: u64,
     buttons: std.ArrayList(Op),
+    cache: [max_buttons][screen_max_value + 1]u64 = @splat(@splat(cache_miss)),
 
     pub fn push_button(self: *@This(), button_num: usize) !void {
-        const new_screen = switch (self.buttons.items[button_num]) {
+        if (self.cache[button_num][self.screen] != cache_miss) {
+            self.screen = self.cache[button_num][self.screen];
+            return;
+        }
+
+        const curr_screen = self.screen;
+        const next_screen = switch (self.buttons.items[button_num]) {
             .append => |digit| append(self.screen, digit),
             .mul => |digit| self.screen * digit,
             .div => |digit| self.screen / digit,
@@ -111,10 +120,11 @@ const Microwave = struct {
             .oct => try octal(self.screen),
             .bksp => backspace(self.screen),
         };
-
-        if (new_screen <= 9999) {
-            self.screen = new_screen;
+        if (next_screen <= screen_max_value) {
+            self.screen = next_screen;
         }
+
+        self.cache[button_num][curr_screen] = self.screen;
     }
 
     pub fn deinit(self: *@This(), gpa: std.mem.Allocator) void {
