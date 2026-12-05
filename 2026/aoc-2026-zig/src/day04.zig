@@ -28,21 +28,22 @@ fn solve(lines: *LineIterator, gpa: std.mem.Allocator) ![2]usize {
 fn solveLine(line: []const u8) usize {
     var seen: [10000]u8 = undefined;
 
-    outer: for (1..line.len + 1) |i| {
+    outer: for (1..line.len + 1) |cycle_len| {
         @memset(&seen, 0);
-        for (line, 0..line.len) |c, j| {
+        for (line, 0..line.len) |c, i| {
             if (c == '?') {
                 continue;
             }
 
-            const offset = j % i;
+            const offset = i % cycle_len;
             if (seen[offset] == 0) {
                 seen[offset] = c;
             } else if (c != seen[offset]) {
+                // invalid - bail!
                 continue :outer;
             }
         }
-        return i;
+        return cycle_len;
     }
     unreachable;
 }
