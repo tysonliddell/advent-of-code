@@ -7,69 +7,44 @@ const puzzle_input = @embedFile("day04");
 
 const LineIterator = std.mem.TokenIterator(u8, .scalar);
 
-const max_solution_length = 10;
-const colours = "roygbv";
-const q_buf_size = 1024 * 10;
+fn solve(lines: *LineIterator, gpa: std.mem.Allocator) ![2]usize {
+    var lines_list: std.ArrayList([]const u8) = .empty;
+    defer lines_list.deinit(gpa);
 
-fn solve(lines: *LineIterator, fba: *std.heap.FixedBufferAllocator) ![2]u64 {
-    var part1_solution: u64 = 0;
-    const part2_solution: u64 = 0;
-
+    var part1_solution: usize = 0;
     while (lines.next()) |line| {
-        part1_solution += try solveLine(line, fba.allocator());
-        fba.reset();
+        part1_solution += solveLine(line);
+        try lines_list.append(gpa, line);
     }
+
+    const joined_lines = try std.mem.concat(gpa, u8, lines_list.items);
+    defer gpa.free(joined_lines);
+
+    const part2_solution = solveLine(joined_lines);
 
     return [_]u64{ part1_solution, part2_solution };
 }
 
-fn solveLine(line: []const u8, allocator: std.mem.Allocator) !u64 {
-    var q = try std.Deque([]const u8).initCapacity(allocator, q_buf_size);
-    defer q.deinit(allocator);
+fn solveLine(line: []const u8) usize {
+    var seen: [10000]u8 = undefined;
 
-    q.pushBackAssumeCapacity(&.{});
-    while (true) {
-        const curr_solution = q.popFront().?;
-        defer allocator.free(curr_solution);
-        if (isSolution(curr_solution, line)) {
-            // drain the rest of the queue and clean up memory before returning
-            while (q.len > 0) {
-                allocator.free(q.popFront().?);
+    outer: for (1..line.len + 1) |i| {
+        @memset(&seen, 0);
+        for (line, 0..line.len) |c, j| {
+            if (c == '?') {
+                continue;
             }
-            return curr_solution.len;
-        }
 
-        const next_colour = line[curr_solution.len];
-        if (next_colour == '?') {
-            for (colours) |c| {
-                // low-level memory allocation, why not?
-                var next: []u8 = try allocator.alloc(u8, curr_solution.len + 1);
-                @memcpy(next[0..curr_solution.len], curr_solution);
-                next[next.len - 1] = c;
-                q.pushBackAssumeCapacity(next);
+            const offset = j % i;
+            if (seen[offset] == 0) {
+                seen[offset] = c;
+            } else if (c != seen[offset]) {
+                continue :outer;
             }
-        } else {
-            var next: []u8 = try allocator.alloc(u8, curr_solution.len + 1);
-            @memcpy(next[0..curr_solution.len], curr_solution);
-            next[next.len - 1] = next_colour;
-            q.pushBackAssumeCapacity(next);
         }
+        return i;
     }
-    @panic("Did not find solution!");
-}
-
-fn isSolution(solution: []const u8, target: []const u8) bool {
-    if (solution.len == 0) {
-        return false;
-    }
-
-    for (target, 0..) |c, i| {
-        if (c != '?' and c != solution[i % solution.len]) {
-            return false;
-        }
-    }
-
-    return true;
+    unreachable;
 }
 
 pub fn main(init: std.process.Init) !void {
@@ -80,7 +55,7 @@ pub fn main(init: std.process.Init) !void {
     var fba = std.heap.FixedBufferAllocator.init(&alloc_buf);
 
     var lines = try parseInput(puzzle_input);
-    const part1_solution, const part2_solution = try solve(&lines, &fba);
+    const part1_solution, const part2_solution = try solve(&lines, fba.allocator());
 
     try stdout.print("Part 1: {d}\n", .{part1_solution});
     try stdout.print("Part 2: {d}\n", .{part2_solution});
@@ -97,7 +72,7 @@ fn parseInput(input: []const u8) !LineIterator {
 test "part 1 test inputs" {
     const test_cases = [_]struct {
         input: []const u8,
-        expected: u64,
+        expected: usize,
     }{
         .{ .input = "rgbrgbrgbr", .expected = 3 },
         .{ .input = "?rv", .expected = 2 },
@@ -110,29 +85,30 @@ test "part 1 test inputs" {
 
     for (test_cases) |tc| {
         var lines = try parseInput(tc.input);
-        var fba = std.heap.FixedBufferAllocator.init(&alloc_buf);
-        const got = (try solve(&lines, &fba))[0];
+        const got = (try solve(&lines, std.testing.allocator))[0];
 
         try std.testing.expectEqual(tc.expected, got);
-        try std.testing.expectEqual(0, fba.end_index);
     }
 }
 
-const BenchSolve = struct {
-    mem: []u8,
+test "part 2 test inputs" {
+    var lines = try parseInput("rro??\n?g\n?g???\n??r?????\n??g?\n??\nyy?v?o\n???v\nb?g??\n?y??v?or\n????r?o\n??\n?????\n?r??v?r\n");
+    const got = (try solve(&lines, std.testing.allocator))[1];
 
-    pub fn run(self: *BenchSolve, _: std.mem.Allocator) void {
-        var lines = try parseInput(puzzle_input);
-        var fba = std.heap.FixedBufferAllocator.init(self.mem);
-        std.mem.doNotOptimizeAway(solve(&lines, &fba) catch @panic("Solve error!"));
-    }
-};
+    try std.testing.expectEqual(16, got);
+}
+
+fn benchSolve(_: std.mem.Allocator) void {
+    var fba = std.heap.FixedBufferAllocator.init(&alloc_buf);
+    var lines = try parseInput(puzzle_input);
+    std.mem.doNotOptimizeAway(solve(&lines, fba.allocator()) catch @panic("error solving"));
+}
 
 test "bench" {
     const zbench = @import("zbench");
     var bench = zbench.Benchmark.init(std.testing.allocator, .{});
     defer bench.deinit();
 
-    try bench.addParam("solve part 1 and 2", &BenchSolve{ .mem = &alloc_buf }, .{});
+    try bench.add("solve part 1 and 2", benchSolve, .{});
     try bench.run(std.testing.io, .stdout());
 }
