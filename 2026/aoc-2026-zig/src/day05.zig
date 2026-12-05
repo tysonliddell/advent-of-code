@@ -7,17 +7,18 @@ const max_buttons = 10;
 const screen_max_digits = 10;
 
 fn solve(mv: *Microwave, gpa: std.mem.Allocator) ![2]u64 {
-    var seen = std.AutoHashMap(u64, void).init(gpa);
-    defer seen.deinit();
+    var seen: std.array_hash_map.Auto(u64, void) = .empty;
+    defer seen.deinit(gpa);
 
     var part1_solution: u64 = 0;
 
+    try seen.put(gpa, 0, {});
     for (0..mv.buttons.items.len) |i| {
         mv.screen = 0;
         try mv.push_button(i);
         if (!seen.contains(mv.screen)) {
             part1_solution += mv.screen;
-            try seen.put(mv.screen, {});
+            try seen.put(gpa, mv.screen, {});
         }
     }
 
@@ -28,7 +29,7 @@ fn solve(mv: *Microwave, gpa: std.mem.Allocator) ![2]u64 {
             try mv.push_button(j);
             if (!seen.contains(mv.screen)) {
                 part1_solution += mv.screen;
-                try seen.put(mv.screen, {});
+                try seen.put(gpa, mv.screen, {});
             }
         }
     }
@@ -42,13 +43,42 @@ fn solve(mv: *Microwave, gpa: std.mem.Allocator) ![2]u64 {
                 try mv.push_button(k);
                 if (!seen.contains(mv.screen)) {
                     part1_solution += mv.screen;
-                    try seen.put(mv.screen, {});
+                    try seen.put(gpa, mv.screen, {});
                 }
             }
         }
     }
 
-    return [2]u64{ part1_solution, 0 };
+    // try more than 3 button pushes. keep trying until no new screen values
+    // observed.
+    var new_seen: std.array_hash_map.Auto(u64, void) = .empty;
+    defer new_seen.deinit(gpa);
+    var extra_screens_sum: u64 = 0;
+    while (true) {
+        const curr_screens = seen.keys();
+        new_seen.clearRetainingCapacity();
+
+        for (curr_screens) |screen| {
+            for (0..mv.buttons.items.len) |i| {
+                mv.screen = screen;
+                try mv.push_button(i);
+                if (!seen.contains(mv.screen) and !new_seen.contains(mv.screen)) {
+                    extra_screens_sum += mv.screen;
+                    try new_seen.put(gpa, mv.screen, {});
+                }
+            }
+        }
+
+        if (new_seen.entries.len == 0) {
+            break;
+        } else {
+            for (new_seen.keys()) |screen| {
+                try seen.put(gpa, screen, {});
+            }
+        }
+    }
+
+    return [2]u64{ part1_solution, part1_solution + extra_screens_sum };
 }
 
 const OpType = enum {
@@ -73,7 +103,7 @@ const Microwave = struct {
     buttons: std.ArrayList(Op),
 
     pub fn push_button(self: *@This(), button_num: usize) !void {
-        self.screen = switch (self.buttons.items[button_num]) {
+        const new_screen = switch (self.buttons.items[button_num]) {
             .append => |digit| append(self.screen, digit),
             .mul => |digit| self.screen * digit,
             .div => |digit| self.screen / digit,
@@ -81,6 +111,10 @@ const Microwave = struct {
             .oct => try octal(self.screen),
             .bksp => backspace(self.screen),
         };
+
+        if (new_screen <= 9999) {
+            self.screen = new_screen;
+        }
     }
 
     pub fn deinit(self: *@This(), gpa: std.mem.Allocator) void {
@@ -160,6 +194,17 @@ test "part 1 test input" {
     var microwave = try parseInput(test_input, std.testing.allocator);
     defer microwave.deinit(std.testing.allocator);
     const got = (try solve(&microwave, std.testing.allocator))[0];
+
+    try std.testing.expectEqual(expected, got);
+}
+
+test "part 2 test input" {
+    const test_input = "[9] [*9] [/2] [1->9] [oct] [bksp]";
+    const expected = 35332647;
+
+    var microwave = try parseInput(test_input, std.testing.allocator);
+    defer microwave.deinit(std.testing.allocator);
+    const got = (try solve(&microwave, std.testing.allocator))[1];
 
     try std.testing.expectEqual(expected, got);
 }
