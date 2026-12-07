@@ -1,5 +1,6 @@
 const std = @import("std");
 const Complex = std.math.Complex(f64);
+const CoordMatrix = [max_square_grid_width][max_square_grid_width]u32;
 
 const alloc_buffer_size = 1024 * 1024;
 var alloc_buf: [alloc_buffer_size]u8 = undefined;
@@ -10,7 +11,7 @@ const max_connections_per_node = 4;
 
 const Graph = std.ArrayList(std.ArrayList(u32));
 
-fn solve(gpa: std.mem.Allocator, input: []const u8, orientation: [3][2]u32, part2_target: u32) !struct { u64, [2]u32 } {
+fn solve(gpa: std.mem.Allocator, input: []const u8, orientation: [3][2]u32, part2_target: u32) !struct { u32, [2]u32 } {
     var graph = try parseInput(gpa, input);
     defer {
         for (graph.items) |*al| {
@@ -18,67 +19,23 @@ fn solve(gpa: std.mem.Allocator, input: []const u8, orientation: [3][2]u32, part
         }
         graph.deinit(gpa);
     }
-    const part1_solution, const corner_node = try solve_part1(gpa, &graph);
-    const part2_solution = solve_part2(&graph, corner_node, orientation, part2_target);
 
-    return .{ part1_solution, part2_solution };
-}
-
-fn solve_part1(gpa: std.mem.Allocator, graph: *const Graph) !struct { u64, u32 } {
-    var corners: std.ArrayList(u32) = .empty;
-    defer corners.deinit(gpa);
-    for (graph.items[0..], 0..) |nhbrs, node| {
+    const corner_node: u32 = for (graph.items[0..], 0..) |nhbrs, node| {
         if (nhbrs.items.len == 2) {
-            try corners.append(gpa, @intCast(node));
+            break @intCast(node);
         }
-    }
-    std.debug.assert(corners.items.len == 4);
+    } else unreachable;
 
-    var front: [4]std.bit_set.Array(usize, max_num_nodes) = @splat(.empty);
-    var seen: [4]std.bit_set.Array(usize, max_num_nodes) = @splat(.empty);
+    var coord_matrix: CoordMatrix = @splat(@splat(0));
+    const grid_width = buildLatticeCoordMatrix(&graph, corner_node, &coord_matrix);
+    const part1_solution = coord_matrix[grid_width / 2][grid_width / 2];
 
-    for (0..4) |i| {
-        front[i].set(corners.items[i]);
-        seen[i].set(corners.items[i]);
-    }
-
-    var part1_solution: u64 = 0;
-    while (true) {
-        const intersection = front[0].intersectWith(front[1]).intersectWith(front[2]).intersectWith(front[3]);
-        std.debug.assert(intersection.count() <= 1);
-        if (intersection.count() == 1) {
-            part1_solution = intersection.findFirstSet().?;
-            break;
-        }
-
-        for (0..4) |i| {
-            // get nhbrs that have not been seen
-            var new_front: std.bit_set.Array(usize, max_num_nodes) = .empty;
-            var iter = front[i].iterator(.{});
-            while (iter.next()) |n| {
-                for (graph.items[n].items) |nhbr| {
-                    if (!seen[i].isSet(nhbr)) {
-                        new_front.set(nhbr);
-                        seen[i].set(nhbr);
-                    }
-                }
-            }
-            front[i] = new_front;
-            std.debug.assert(new_front.count() > 0);
-        }
-    }
-
-    return .{ part1_solution, corners.items[0] };
-}
-
-fn solve_part2(graph: *const Graph, corner_node: u32, orientation: [3][2]u32, part2_target: u32) [2]u32 {
-    var lattice_coords = getLatticeCoords(graph, corner_node, [4]u32{ 1, 2, 3, part2_target });
+    var lattice_coords = getLatticeCoords(&coord_matrix, grid_width, [4]u32{ 1, 2, 3, part2_target });
     const orientation_coords: [3]Complex = .{
         Complex.init(orientation[0][1], orientation[0][0]),
         Complex.init(orientation[1][1], orientation[1][0]),
         Complex.init(orientation[2][1], orientation[2][0]),
     };
-
     const target_transformed = transform_lattice(orientation_coords, lattice_coords) orelse blk: {
         // could not fit lattice to orientation provided. flip lattice over and
         // recalculate
@@ -89,13 +46,14 @@ fn solve_part2(graph: *const Graph, corner_node: u32, orientation: [3][2]u32, pa
         break :blk transform_lattice(orientation_coords, lattice_coords).?;
     };
 
-    return [2]u32{ @trunc(target_transformed.im), @trunc(target_transformed.re) };
+    const part2_solution = [2]u32{ @trunc(target_transformed.im), @trunc(target_transformed.re) };
+
+    return .{ part1_solution, part2_solution };
 }
 
-// lay the lattice down against a recangular grid to determine the coords of
-// four node ids relative to the internal latice coords.
-fn getLatticeCoords(graph: *const Graph, top_left_corner_node: u32, node_ids: [4]u32) [4]Complex {
-    var coord_matrix: [max_square_grid_width][max_square_grid_width]u32 = @splat(@splat(0));
+// lay the lattice down against a recangular grid to establish an internal
+// lattice coordinate system
+fn buildLatticeCoordMatrix(graph: *const Graph, top_left_corner_node: u32, coord_matrix: *CoordMatrix) u32 {
     var seen: std.bit_set.Array(usize, max_num_nodes) = .empty;
 
     // fill in the top row of the coordinates matrix with one edge of the lattice
@@ -137,6 +95,11 @@ fn getLatticeCoords(graph: *const Graph, top_left_corner_node: u32, node_ids: [4
         }
     }
 
+    return @intCast(grid_width);
+}
+
+// determine the coords of the four node ids relative to the internal latice coords.
+fn getLatticeCoords(coord_matrix: *CoordMatrix, grid_width: u32, node_ids: [4]u32) [4]Complex {
     // we might be able to remove this check by looking for the node ids while
     // building them matrix, but this code is simpler (and make good use of the
     // CPU cache)
