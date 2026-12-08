@@ -5,6 +5,11 @@ var alloc_buf: [alloc_buffer_size]u8 = undefined;
 const puzzle_input = @embedFile("day07");
 
 const max_num_ids = 1000;
+const const_col_y = max_num_ids - 1;
+const const_col_x = const_col_y - 1;
+const max_num_equations = 1000;
+
+const EquationCoefficients = [max_num_ids]i64;
 
 const Location = union(enum) {
     direct: struct { id: u32, coords: [2]i32 },
@@ -24,46 +29,123 @@ const SymbolTable = struct {
     }
 };
 
-fn solve(gpa: std.mem.Allocator, input: []const u8) ![2][2]i32 {
-    var locations: [max_num_ids]Location = undefined;
-    const shovel_id = try parseInput(gpa, input, &locations);
-    const part1_solution = getCoords(shovel_id, &locations);
-    return .{ part1_solution, .{ 3, 4 } };
+fn solve(gpa: std.mem.Allocator, input: []const u8) ![2]?[2]i64 {
+    var locations: [max_num_ids]std.ArrayList(Location) = @splat(.empty);
+    defer for (&locations) |*al| al.deinit(gpa);
+
+    var coefficient_matrix: [max_num_equations]EquationCoefficients = @splat(@splat(0));
+
+    const shovel_id, const x_id = try parseInput(gpa, input, &coefficient_matrix);
+
+    integerGaussianEliminationRREF(&coefficient_matrix);
+    const shovel_row_num = getCoeffRowIdFromRREF(&coefficient_matrix, shovel_id);
+    const x_row_num = getCoeffRowIdFromRREF(&coefficient_matrix, x_id);
+
+    var result = [2]?[2]i64{ null, null };
+    if (shovel_row_num) |row| {
+        const shovel_row_coefficients = coefficient_matrix[row];
+        const shovel_x = @divExact(shovel_row_coefficients[const_col_x], shovel_row_coefficients[shovel_id]);
+        const shovel_y = @divExact(shovel_row_coefficients[const_col_y], shovel_row_coefficients[shovel_id]);
+        result[0] = [2]i64{ shovel_x, shovel_y };
+    }
+    if (x_row_num) |row| {
+        const x_row_coefficients = coefficient_matrix[row];
+        const x_x = @divExact(x_row_coefficients[const_col_x], x_row_coefficients[x_id]);
+        const x_y = @divExact(x_row_coefficients[const_col_y], x_row_coefficients[x_id]);
+        result[1] = [2]i64{ x_x, x_y };
+    }
+
+    return result;
 }
 
-// recusively get coordinates of an id, replacing indirect locations with direct
-// locations along the way to improve performance
-fn getCoords(id: u32, locations: *[max_num_ids]Location) [2]i32 {
-    return switch (locations[id]) {
-        .direct => |l| l.coords,
-        .between => |l| blk: {
-            const p1 = getCoords(l.between_id1, locations);
-            const p2 = getCoords(l.between_id2, locations);
-            const new_loc = Location{ .direct = .{
-                .id = id,
-                .coords = .{ @divExact(p1[0] + p2[0], 2), @divExact(p1[1] + p2[1], 2) },
-            } };
-            locations[id] = new_loc;
-            break :blk new_loc.direct.coords;
-        },
-        .relative => |l| blk: {
-            const rel_pos = getCoords(l.rel_id, locations);
-            const dx, const dy = l.delta;
-            const new_loc = Location{ .direct = .{
-                .id = id,
-                .coords = .{ rel_pos[0] + dx, rel_pos[1] + dy },
-            } };
-            locations[id] = new_loc;
-            break :blk new_loc.direct.coords;
-        },
-    };
+fn getCoeffRowIdFromRREF(rref: *const [max_num_equations]EquationCoefficients, coeff_id: u32) ?usize {
+    for (0..rref.len) |row| {
+        if (rref[row][coeff_id] != 0) {
+            return row;
+        }
+    }
+    return null;
 }
 
-// For efficiency reasons, we want the Location lookup logic to use an array
-// rather than a hash table, because generating a hash is more expensive than a
-// direct array lookup by index. To do this we use a symbol table to map each id
-// string to a numeric id to index into to array.
-fn parseInput(gpa: std.mem.Allocator, input: []const u8, location_output: *[max_num_ids]Location) !u32 {
+fn integerGaussianEliminationRREF(coefficients: []EquationCoefficients) void {
+    const num_cols = coefficients[0].len;
+    // reduce to row echelon form
+    outer: for (0..coefficients.len) |row| {
+        // find the next non-zero column
+        const col = blk: for (row..num_cols) |col| {
+            for (row..coefficients.len) |r| {
+                if (coefficients[r][col] != 0) {
+                    // TODO: make this more lightweight be changing `coefficients` to [][]i64.
+                    // right now the entire row is copied, but we can just sway the row instead.
+                    std.mem.swap(EquationCoefficients, &coefficients[row], &coefficients[r]);
+                    break :blk col;
+                }
+            }
+        } else break :outer; // done: we are now in in REF
+
+        // process rows below pivot row
+        const pivot = coefficients[row][col];
+        for (row + 1..coefficients.len) |r| {
+            if (coefficients[r][col] != 0) {
+                // process row
+                // 1. premultiply pivot row and current row
+                const pivot2 = coefficients[r][col];
+                const lcm: i64 = @intCast(std.math.lcm(@abs(pivot), @abs(pivot2)));
+                for (col..num_cols) |j| {
+                    coefficients[row][j] *= @divExact(lcm, pivot);
+                    coefficients[r][j] *= @divExact(lcm, pivot2);
+                }
+
+                // 2. sub one row from the other
+                for (col..num_cols) |j| {
+                    coefficients[r][j] -= coefficients[row][j];
+                }
+
+                // 3. un-multiply main pivot row
+                for (col..num_cols) |j| {
+                    coefficients[row][j] = @divExact(coefficients[row][j], @divExact(lcm, pivot));
+                }
+            }
+        }
+    }
+
+    // reduce to reduced row echelon form
+    for (0..coefficients.len) |i| {
+        const row = coefficients.len - i - 1;
+        const col = blk: for (0..num_cols) |col| {
+            if (coefficients[row][col] != 0) {
+                break :blk col;
+            }
+        } else continue; // skip row
+        const pivot = coefficients[row][col];
+
+        // process rows above pivot row
+        for (0..row) |r| {
+            if (coefficients[r][col] != 0) {
+                // process row
+                // 1. premultiply pivot row and current row
+                const pivot2 = coefficients[r][col];
+                const lcm: i64 = @intCast(std.math.lcm(@abs(pivot), @abs(pivot2)));
+                for (0..num_cols) |j| {
+                    coefficients[row][j] *= @divExact(lcm, pivot);
+                    coefficients[r][j] *= @divExact(lcm, pivot2);
+                }
+
+                // 2. sub one row from the other
+                for (col..num_cols) |j| {
+                    coefficients[r][j] -= coefficients[row][j];
+                }
+
+                // 3. un-multiply main pivot row
+                for (col..num_cols) |j| {
+                    coefficients[row][j] = @divExact(coefficients[row][j], @divExact(lcm, pivot));
+                }
+            }
+        }
+    }
+}
+
+fn parseInput(gpa: std.mem.Allocator, input: []const u8, equation_output: *[max_num_equations]EquationCoefficients) ![2]u32 {
     var ids = SymbolTable{
         .table = std.StringHashMap(u32).init(gpa),
     };
@@ -72,11 +154,29 @@ fn parseInput(gpa: std.mem.Allocator, input: []const u8, location_output: *[max_
 
     const trimmed = std.mem.trim(u8, input, &std.ascii.whitespace);
     var lines = std.mem.tokenizeScalar(u8, trimmed, '\n');
-    while (lines.next()) |line| {
-        const id, const location = try parseLine(line, &ids);
-        location_output[id] = location;
+    var eqn_number: usize = 0;
+    while (lines.next()) |line| : (eqn_number += 1) {
+        _, const location = try parseLine(line, &ids);
+        switch (location) {
+            .direct => |loc| {
+                equation_output[eqn_number][loc.id] = 1;
+                equation_output[eqn_number][const_col_x] = loc.coords[0];
+                equation_output[eqn_number][const_col_y] = loc.coords[1];
+            },
+            .relative => |loc| {
+                equation_output[eqn_number][loc.id] = 1;
+                equation_output[eqn_number][loc.rel_id] = -1;
+                equation_output[eqn_number][const_col_x] = loc.delta[0];
+                equation_output[eqn_number][const_col_y] = loc.delta[1];
+            },
+            .between => |loc| {
+                equation_output[eqn_number][loc.id] = 2;
+                equation_output[eqn_number][loc.between_id1] = -1;
+                equation_output[eqn_number][loc.between_id2] = -1;
+            },
+        }
     }
-    return ids.lookupOrAddAssumeCapacity("SHOVEL");
+    return .{ ids.lookupOrAddAssumeCapacity("SHOVEL"), ids.lookupOrAddAssumeCapacity("X") };
 }
 
 fn parseLine(line: []const u8, ids: *SymbolTable) !struct { u32, Location } {
@@ -145,11 +245,64 @@ test "part 1 test input" {
         \\F is at 9960,13817
         \\D is between E and B
     ;
-    const expected = [2]i32{ 10185, 13797 };
+    const expected = [2]i64{ 10185, 13797 };
 
-    const got = (try solve(std.testing.allocator, test_input))[0];
+    const got = (try solve(std.testing.allocator, test_input))[0].?;
 
     try std.testing.expectEqual(expected, got);
+}
+
+test "circular dependency test input" {
+    // A...S...C...D...... layout
+    // This can't be solved with a graph-based approach. Will need to move to
+    // solving a linear system like this instead:
+    //      1  0  0  0  0  0  0
+    //      1  -2 1  0  0  0  0
+    //      0  1  -2 1  0  0  0
+    //      0  0  0  1  0  0  3
+    //      0  0  0  1  -2 1  0     // irrelevant equation for solution
+    const test_input =
+        \\A is at 0,0
+        \\SHOVEL is between A and C
+        \\C is between SHOVEL and D
+        \\D is at 0,3
+        \\E is between D and F
+    ;
+
+    // 1  0  0  0  0  0  0
+    // 0  -6 0  0  0  0  -6
+    // 0  0  -3 0  0  0  -6
+    // 0  0  0  1  0  0  3
+    // 0  0  0  0  -2 1  -3
+
+    const expected = [2]i64{ 0, 1 };
+
+    const got = (try solve(std.testing.allocator, test_input))[0].?;
+
+    try std.testing.expectEqual(expected, got);
+}
+
+test "integer gaussian elimination" {
+    //      1  0  0  0  0  0  0
+    //      1  -2 1  0  0  0  0
+    //      0  1  -2 1  0  0  0
+    //      0  0  0  1  0  0  3
+    //      0  0  0  1  -2 1  0
+    var matrix: [5]EquationCoefficients = @splat(@splat(0));
+    // zig fmt: off
+    matrix[0][0] = 1;
+    matrix[1][0] = 1; matrix[1][1] = -2; matrix[1][2] = 1;
+    matrix[2][1] = 1; matrix[2][2] = -2; matrix[2][3] = 1;
+    matrix[3][3] = 1; matrix[3][6] = 3;
+    matrix[4][3] = 1; matrix[4][4] = -2; matrix[4][5] = 1;
+    // zig fmt: on
+
+    //      1  0  0  0  0  0  0
+    //      0  -2 1  0  0  0  0
+    //      0  0  -3 0  0  0  0
+    //      0  0  0  2  0  0  6
+    //      0  0  0  0  -2 1  -3
+    integerGaussianEliminationRREF(&matrix);
 }
 
 fn benchSolve(_: std.mem.Allocator) void {
