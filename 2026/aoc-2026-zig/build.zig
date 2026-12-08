@@ -2,7 +2,7 @@ const std = @import("std");
 
 const days = [_][]const u8{
     "day01", "day02", "day03", "day04", "day05", "day06",
-    "day07",
+    "day07", "day08",
 };
 
 pub fn build(b: *std.Build) void {
